@@ -15,8 +15,16 @@ const EXPECTED_TOOLS = [
   'get_status',
   'eligibility_check',
   'log_event',
+  'list_opportunities',
 ];
-const READ_ONLY_TOOLS = ['get_profile', 'next_deadlines', 'missing_documents', 'get_status', 'eligibility_check'];
+const READ_ONLY_TOOLS = [
+  'get_profile',
+  'next_deadlines',
+  'missing_documents',
+  'get_status',
+  'eligibility_check',
+  'list_opportunities',
+];
 const WRITE_TOOLS = ['update_profile', 'add_opportunity', 'log_event'];
 
 function parse(result: unknown): Record<string, any> {
@@ -48,7 +56,7 @@ describe('MCP protocol integration (in-memory transport)', () => {
     db.close();
   });
 
-  it('lists exactly the 8 v1 tools with descriptions, schemas and annotations', async () => {
+  it('lists exactly the registered tools with descriptions, schemas and annotations', async () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual(EXPECTED_TOOLS);
     for (const tool of tools) {
@@ -124,6 +132,43 @@ describe('MCP protocol integration (in-memory transport)', () => {
     );
     expect(aggregator.flags).toEqual(['aggregator_source']);
     expect(aggregator.summary).toContain('verify details on the official page');
+    const aggregatorId = aggregator.id;
+
+    // list_opportunities: every status by default, deadline ascending, nulls last
+    const listed = parse(await client.callTool({ name: 'list_opportunities', arguments: {} }));
+    expect(listed).toMatchObject({ today: '2026-03-10', count: 2, total: 2, limit: 50 });
+    expect(listed.opportunities).toEqual([
+      {
+        id: aggregatorId,
+        title: 'Graduate Data Analyst',
+        organization: null,
+        type: 'job',
+        status: 'saved',
+        deadline: '2026-03-01',
+        days_left: -9,
+        overdue: true,
+        source_kind: 'aggregator',
+        days_since_last_event: 0,
+      },
+      {
+        id: opportunityId,
+        title: 'Global Futures Scholarship',
+        organization: 'Meridian Foundation (fictional)',
+        type: 'scholarship',
+        status: 'preparing',
+        deadline: '2026-03-24',
+        days_left: 14,
+        overdue: false,
+        source_kind: 'official',
+        days_since_last_event: 0,
+      },
+    ]);
+    const savedOnly = parse(await client.callTool({ name: 'list_opportunities', arguments: { status: 'saved' } }));
+    expect(savedOnly.count).toBe(1);
+    expect(savedOnly.opportunities[0].id).toBe(aggregatorId);
+    const noMatches = parse(await client.callTool({ name: 'list_opportunities', arguments: { status: 'accepted' } }));
+    expect(noMatches).toMatchObject({ count: 0, total: 0, opportunities: [] });
+    expect(noMatches.summary).toBe('No opportunities match the filters (status accepted).');
 
     // next_deadlines: the past aggregator job is excluded, the upcoming one has server-computed days_left
     const deadlines = parse(await client.callTool({ name: 'next_deadlines', arguments: { days: 14 } }));
@@ -195,6 +240,18 @@ describe('MCP protocol integration (in-memory transport)', () => {
     // after submission the deadline is no longer actionable
     const afterSubmission = parse(await client.callTool({ name: 'next_deadlines', arguments: { days: 14 } }));
     expect(afterSubmission.count).toBe(0);
+
+    // list_opportunities still shows the submitted application, filterable by status
+    const submittedList = parse(
+      await client.callTool({ name: 'list_opportunities', arguments: { status: ['submitted'] } }),
+    );
+    expect(submittedList.count).toBe(1);
+    expect(submittedList.opportunities[0]).toMatchObject({
+      id: opportunityId,
+      status: 'submitted',
+      days_left: 14,
+      overdue: false,
+    });
   });
 
   it('returns structured errors for missing opportunities', async () => {
