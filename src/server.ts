@@ -7,7 +7,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Db } from './db/connection.js';
-import { currentContext, systemClock, type Clock } from './domain/clock.js';
+import { DEFAULT_TIME_ZONE, currentContext, systemClock, type Clock } from './domain/clock.js';
 import { fail } from './result.js';
 import type { ToolDef } from './tools/define.js';
 import { tools as allTools } from './tools/index.js';
@@ -41,7 +41,12 @@ function describeTool(tool: ToolDef): Tool {
  * and domain errors all come back as the same compact JSON error envelope
  * instead of an SDK-generated protocol error string.
  */
-export function createServer(db: Db, clock: Clock = systemClock, tools: ToolDef[] = allTools): Server {
+export function createServer(
+  db: Db,
+  clock: Clock = systemClock,
+  timeZone: string = DEFAULT_TIME_ZONE,
+  tools: ToolDef[] = allTools,
+): Server {
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   const server = new Server(SERVER_INFO, { capabilities: { tools: {} } });
 
@@ -59,7 +64,7 @@ export function createServer(db: Db, clock: Clock = systemClock, tools: ToolDef[
         { available: tools.map((candidate) => candidate.name) },
       ) as CallToolResult;
     }
-    return tool.execute(db, request.params.arguments ?? {}, currentContext(clock)) as CallToolResult;
+    return tool.execute(db, request.params.arguments ?? {}, currentContext(clock, timeZone)) as CallToolResult;
   });
 
   return server;

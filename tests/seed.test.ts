@@ -153,5 +153,5 @@ describe('seed script (fictional sample data)', () => {
 
 /** Context just after seeding (seed creates history a few days in the past). */
 function ctxAtSeed() {
-  return { now: TEST_NOW, today: TEST_TODAY };
+  return { now: TEST_NOW, today: TEST_TODAY, timeZone: 'UTC' };
 }

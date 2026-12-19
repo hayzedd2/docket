@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { contextFor, type ToolContext } from '../domain/clock.js';
+import { DEFAULT_TIME_ZONE, contextFor, resolveTimeZone, type ToolContext } from '../domain/clock.js';
 import { addDays } from '../domain/dates.js';
 import { PROFILE_FIELDS, getProfileRow } from '../domain/profile.js';
 import type { ToolResult } from '../result.js';
@@ -17,10 +17,12 @@ import { defaultDbPath, openDatabase, type Db } from './connection.js';
  */
 
 export interface SeedOptions {
-  /** Today's UTC date, YYYY-MM-DD; relative deadlines are computed from it. */
+  /** Today's calendar date (YYYY-MM-DD) in `timeZone`; relative deadlines are computed from it. */
   today: string;
   /** Current instant, ISO-8601 UTC. */
   now: string;
+  /** IANA timezone used to derive context dates; defaults to UTC. */
+  timeZone?: string;
   /** Replace existing data instead of refusing. */
   reset?: boolean;
 }
@@ -41,7 +43,9 @@ function must(result: ToolResult, step: string): Record<string, any> {
 export function seedDatabase(db: Db, options: SeedOptions): SeedResult {
   const { today, now } = options;
   const nowMs = Date.parse(now);
-  const ctxDaysAgo = (days: number): ToolContext => contextFor(new Date(nowMs - days * 86_400_000));
+  const timeZone = contextFor(new Date(nowMs), options.timeZone ?? DEFAULT_TIME_ZONE).timeZone;
+  const ctxDaysAgo = (days: number): ToolContext =>
+    contextFor(new Date(nowMs - days * 86_400_000), timeZone);
 
   const existingOpportunities = (db.prepare('SELECT COUNT(*) AS n FROM opportunities').get() as { n: number }).n;
   const profileRow = getProfileRow(db);
@@ -208,8 +212,8 @@ const USAGE = `Usage: npm run seed -- [--reset]
 
 Seeds the Docket database (DOCKET_DB_PATH, default ./docket.db) with a fictional
 sample profile and 3 fictional opportunities whose deadlines are relative to
-today (UTC). Refuses to overwrite a database that already has data unless
---reset is passed.`;
+today (DOCKET_TZ, default UTC). Refuses to overwrite a database that already
+has data unless --reset is passed.`;
 
 function runCli(): void {
   const args = process.argv.slice(2);
@@ -225,17 +229,28 @@ function runCli(): void {
   }
   const reset = args.includes('--reset');
 
+  let timeZone: string;
+  try {
+    timeZone = resolveTimeZone(process.env.DOCKET_TZ);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+    return;
+  }
+
   const dbPath = defaultDbPath();
-  const ctx = contextFor(new Date());
+  const ctx = contextFor(new Date(), timeZone);
   const db = openDatabase(dbPath);
   try {
-    const result = seedDatabase(db, { today: ctx.today, now: ctx.now, reset });
+    const result = seedDatabase(db, { today: ctx.today, now: ctx.now, timeZone, reset });
     if (!result.seeded) {
       console.error(result.reason);
       process.exitCode = 1;
       return;
     }
-    console.log(`Seeded ${result.ids.length} fictional opportunities into ${dbPath} (today is ${ctx.today} UTC):`);
+    console.log(
+      `Seeded ${result.ids.length} fictional opportunities into ${dbPath} (today is ${ctx.today}, timezone ${timeZone}):`,
+    );
     for (const entry of result.ids) console.log(`  #${entry.id} ${entry.title}`);
     console.log('All names, organizations, deadlines and URLs are fictional (example.com / example.net / example.edu).');
     console.log('The profile is a fictional sample too; update it with the update_profile tool.');

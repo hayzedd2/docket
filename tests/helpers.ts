@@ -12,9 +12,9 @@ export function memoryDb(): Db {
 }
 
 /** Builds a ToolContext from a date (YYYY-MM-DD, read as 12:00 UTC) or a full ISO instant. */
-export function ctxAt(iso: string): ToolContext {
+export function ctxAt(iso: string, timeZone = 'UTC'): ToolContext {
   const instant = iso.length === 10 ? `${iso}T12:00:00.000Z` : iso;
-  return contextFor(new Date(instant));
+  return contextFor(new Date(instant), timeZone);
 }
 
 export const TEST_CTX: ToolContext = ctxAt(TEST_NOW);
