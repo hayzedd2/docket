@@ -1,5 +1,12 @@
+import { z } from 'zod';
 import type { Db } from '../db/connection.js';
 import { DocketError } from '../result.js';
+
+/** How tools refer to an opportunity: numeric id, or a title / unique part of a title. */
+export const opportunityRefSchema = z.union([
+  z.number().int('opportunity id must be a whole number').positive('opportunity id must be positive'),
+  z.string().trim().min(1, 'opportunity must be an id or title'),
+]);
 
 export const OPPORTUNITY_TYPES = ['job', 'scholarship', 'program'] as const;
 export type OpportunityType = (typeof OPPORTUNITY_TYPES)[number];
