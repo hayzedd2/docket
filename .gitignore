@@ -1,6 +1,9 @@
 node_modules/
 dist/
 coverage/
+docket.db
+docket.db-wal
+docket.db-shm
 *.db
 *.db-shm
 *.db-wal
