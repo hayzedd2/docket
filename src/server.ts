@@ -1,30 +1,66 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import {
+  CallToolRequestSchema,
+  ListToolsRequestSchema,
+  type CallToolResult,
+  type Tool,
+} from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
 import type { Db } from './db/connection.js';
 import { currentContext, systemClock, type Clock } from './domain/clock.js';
-import { tools as allTools } from './tools/index.js';
+import { fail } from './result.js';
 import type { ToolDef } from './tools/define.js';
+import { tools as allTools } from './tools/index.js';
 
 export const SERVER_INFO = { name: 'docket', version: '0.1.0' };
 
-/** Builds the MCP server with all Docket tools bound to `db` and `clock`. */
-export function createServer(db: Db, clock: Clock = systemClock, tools: ToolDef[] = allTools): McpServer {
-  const server = new McpServer(SERVER_INFO);
-  for (const tool of tools) {
-    server.registerTool(
-      tool.name,
-      {
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-        annotations: {
-          readOnlyHint: tool.readOnly,
-          destructiveHint: false,
-          idempotentHint: tool.readOnly,
-          openWorldHint: false,
-        },
-      },
-      (args: unknown) => tool.execute(db, args, currentContext(clock)) as CallToolResult,
-    );
-  }
+/** JSON Schema for tools/list, generated from the same Zod schema used for validation. */
+function inputJsonSchema(schema: z.ZodType): Tool['inputSchema'] {
+  return z.toJSONSchema(schema, { target: 'draft-7', io: 'input' }) as Tool['inputSchema'];
+}
+
+function describeTool(tool: ToolDef): Tool {
+  return {
+    name: tool.name,
+    description: tool.description,
+    inputSchema: inputJsonSchema(tool.inputSchema),
+    annotations: {
+      readOnlyHint: tool.readOnly,
+      destructiveHint: false,
+      idempotentHint: tool.readOnly,
+      openWorldHint: false,
+    },
+  };
+}
+
+/**
+ * Builds the MCP server with all Docket tools bound to `db` and `clock`.
+ *
+ * This uses the SDK's low-level Server so that tool input validation happens in
+ * one place (our defineTool wrapper). That way invalid arguments, unknown tools
+ * and domain errors all come back as the same compact JSON error envelope
+ * instead of an SDK-generated protocol error string.
+ */
+export function createServer(db: Db, clock: Clock = systemClock, tools: ToolDef[] = allTools): Server {
+  const byName = new Map(tools.map((tool) => [tool.name, tool]));
+  const server = new Server(SERVER_INFO, { capabilities: { tools: {} } });
+
+  server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: tools.map(describeTool),
+  }));
+
+  server.setRequestHandler(CallToolRequestSchema, (request) => {
+    const tool = byName.get(request.params.name);
+    if (!tool) {
+      const available = tools.map((candidate) => candidate.name).join(', ');
+      return fail(
+        'unknown_tool',
+        `Unknown tool "${request.params.name}". Available tools: ${available}.`,
+        { available: tools.map((candidate) => candidate.name) },
+      ) as CallToolResult;
+    }
+    return tool.execute(db, request.params.arguments ?? {}, currentContext(clock)) as CallToolResult;
+  });
+
   return server;
 }

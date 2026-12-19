@@ -208,10 +208,29 @@ describe('MCP protocol integration (in-memory transport)', () => {
     expect(body.summary).toContain('No opportunity matches');
   });
 
-  it('rejects invalid arguments at the protocol boundary', async () => {
+  it('returns the same compact JSON error envelope for invalid arguments at the protocol boundary', async () => {
     const badDays = (await client.callTool({ name: 'next_deadlines', arguments: { days: -3 } })) as CallToolResult;
     expect(badDays.isError).toBe(true);
+    const badDaysBody = parse(badDays);
+    expect(badDaysBody.error.code).toBe('invalid_input');
+    expect(badDaysBody.error.issues).toEqual([{ path: 'days', message: 'days cannot be negative' }]);
+    expect(badDaysBody.summary).toBe('Invalid input: days: days cannot be negative');
+    expect(badDays.content[0]).toMatchObject({ type: 'text' });
+
     const badKey = (await client.callTool({ name: 'get_profile', arguments: { gpa: 4 } })) as CallToolResult;
     expect(badKey.isError).toBe(true);
+    const badKeyBody = parse(badKey);
+    expect(badKeyBody.error.code).toBe('invalid_input');
+    expect(badKeyBody.error.issues[0].path).toBe('');
+    expect(badKeyBody.summary).not.toContain('\n');
+  });
+
+  it('answers unknown tool names with a structured error instead of crashing', async () => {
+    const result = (await client.callTool({ name: 'drop_table', arguments: {} })) as CallToolResult;
+    expect(result.isError).toBe(true);
+    const body = parse(result);
+    expect(body.error.code).toBe('unknown_tool');
+    expect(body.error.available).toEqual(EXPECTED_TOOLS);
+    expect(body.summary).toContain('Unknown tool "drop_table"');
   });
 });
