@@ -4,7 +4,7 @@ import { missingDocumentsTool } from './documents.js';
 import { eligibilityCheckTool } from './eligibility.js';
 import { logEventTool } from './events.js';
 import { listOpportunitiesTool } from './list.js';
-import { addOpportunityTool } from './opportunities.js';
+import { addOpportunityTool, updateOpportunityTool } from './opportunities.js';
 import { getProfileTool, updateProfileTool } from './profile.js';
 import { getStatusTool } from './status.js';
 
@@ -19,4 +19,5 @@ export const tools: ToolDef[] = [
   eligibilityCheckTool,
   logEventTool,
   listOpportunitiesTool,
+  updateOpportunityTool,
 ];

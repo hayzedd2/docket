@@ -16,6 +16,7 @@ const EXPECTED_TOOLS = [
   'eligibility_check',
   'log_event',
   'list_opportunities',
+  'update_opportunity',
 ];
 const READ_ONLY_TOOLS = [
   'get_profile',
@@ -25,7 +26,7 @@ const READ_ONLY_TOOLS = [
   'eligibility_check',
   'list_opportunities',
 ];
-const WRITE_TOOLS = ['update_profile', 'add_opportunity', 'log_event'];
+const WRITE_TOOLS = ['update_profile', 'add_opportunity', 'log_event', 'update_opportunity'];
 
 function parse(result: unknown): Record<string, any> {
   const callResult = result as CallToolResult;
@@ -65,7 +66,13 @@ describe('MCP protocol integration (in-memory transport)', () => {
       expect(tool.annotations?.openWorldHint, tool.name).toBe(false);
       expect(tool.annotations?.destructiveHint, tool.name).toBe(false);
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(READ_ONLY_TOOLS.includes(tool.name));
+      expect(tool.annotations?.idempotentHint, tool.name).toBe(READ_ONLY_TOOLS.includes(tool.name));
     }
+    expect(tools).toHaveLength(10);
+    const listTool = tools.find((tool) => tool.name === 'list_opportunities');
+    expect(listTool?.annotations).toMatchObject({ readOnlyHint: true, idempotentHint: true });
+    const updateTool = tools.find((tool) => tool.name === 'update_opportunity');
+    expect(updateTool?.annotations).toMatchObject({ readOnlyHint: false });
   });
 
   it('completes a full application-tracking flow through real MCP tool calls', async () => {
@@ -252,6 +259,53 @@ describe('MCP protocol integration (in-memory transport)', () => {
       days_left: 14,
       overdue: false,
     });
+
+    // update_opportunity: dry_run previews a deadline correction, real run logs a note and keeps status
+    const correctedPreview = parse(
+      await client.callTool({
+        name: 'update_opportunity',
+        arguments: { opportunity: 'Global Futures', deadline: '2026-03-27', dry_run: true },
+      }),
+    );
+    expect(correctedPreview).toMatchObject({
+      dry_run: true,
+      changed: [{ field: 'deadline', from: '2026-03-24', to: '2026-03-27' }],
+      event: null,
+      flags: [],
+    });
+    expect(correctedPreview.summary).toContain('Dry run: would update #1');
+    expect(correctedPreview.summary).toContain('Reminder: re-confirm the changed deadline/requirements');
+    expect(correctedPreview.opportunity).toMatchObject({ deadline: '2026-03-27', status: 'submitted' });
+    expect(
+      parse(await client.callTool({ name: 'get_status', arguments: { opportunity: opportunityId } })).opportunity.deadline,
+    ).toBe('2026-03-24');
+
+    const corrected = parse(
+      await client.callTool({
+        name: 'update_opportunity',
+        arguments: { opportunity: 'Global Futures', deadline: '2026-03-27' },
+      }),
+    );
+    expect(corrected.summary).toContain('Updated #1 "Global Futures Scholarship": deadline 2026-03-24 -> 2026-03-27.');
+    expect(corrected.event).toEqual({
+      type: 'note',
+      note: '[deadline: 2026-03-24 -> 2026-03-27]',
+      created_at: expect.any(String),
+    });
+    const afterCorrection = parse(await client.callTool({ name: 'list_opportunities', arguments: {} }));
+    expect(afterCorrection.opportunities.find((row: any) => row.id === opportunityId)).toMatchObject({
+      deadline: '2026-03-27',
+      days_left: 17,
+      status: 'submitted',
+      days_since_last_event: 0,
+    });
+
+    const invalidStatusChange = (await client.callTool({
+      name: 'update_opportunity',
+      arguments: { opportunity: opportunityId, status: 'accepted' },
+    })) as CallToolResult;
+    expect(invalidStatusChange.isError).toBe(true);
+    expect(parse(invalidStatusChange).error.code).toBe('invalid_input');
   });
 
   it('returns structured errors for missing opportunities', async () => {
