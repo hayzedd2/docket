@@ -1,6 +1,7 @@
 import type { ToolDef } from './define.js';
+import { nextDeadlinesTool } from './deadlines.js';
 import { addOpportunityTool } from './opportunities.js';
 import { getProfileTool, updateProfileTool } from './profile.js';
 
 /** Every tool exposed by Docket v1, in registration order. */
-export const tools: ToolDef[] = [getProfileTool, updateProfileTool, addOpportunityTool];
+export const tools: ToolDef[] = [getProfileTool, updateProfileTool, addOpportunityTool, nextDeadlinesTool];
