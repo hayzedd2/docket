@@ -3,6 +3,7 @@ import { nextDeadlinesTool } from './deadlines.js';
 import { missingDocumentsTool } from './documents.js';
 import { addOpportunityTool } from './opportunities.js';
 import { getProfileTool, updateProfileTool } from './profile.js';
+import { getStatusTool } from './status.js';
 
 /** Every tool exposed by Docket v1, in registration order. */
 export const tools: ToolDef[] = [
@@ -11,4 +12,5 @@ export const tools: ToolDef[] = [
   addOpportunityTool,
   nextDeadlinesTool,
   missingDocumentsTool,
+  getStatusTool,
 ];
