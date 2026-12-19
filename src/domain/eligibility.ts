@@ -149,7 +149,7 @@ function checkWorkExperience(row: RequirementFields, profile: Profile): Eligibil
 function checkEnglish(row: RequirementFields, profile: Profile): EligibilityCheck {
   const text = row.english_requirement?.trim() ?? '';
   const profileText = formatEnglishProfile(profile);
-  const base = { requirement: 'english_requirement' as const, profile: profileText };
+  const base = { requirement: 'english_requirement' as const, required: null as string | null, profile: profileText };
 
   if (text.length === 0) {
     return {
